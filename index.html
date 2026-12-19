@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#56b9e8">
+<meta name="description" content="Trash Truck Town is a colorful, kid-friendly garbage truck driving game. Drive, collect trash, and recycle!">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Trash Truck Town</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#173c4b;background:#eaf8ff}
+*{box-sizing:border-box}body{margin:0;padding:14px;display:flex;justify-content:center}
+main{width:min(920px,100%);display:grid;gap:12px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font-size:clamp(22px,5vw,34px);margin:0;color:#15516c}
+.sub{color:#52727d;font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:white;border:2px solid #d0eaf4;border-radius:14px;text-align:center;padding:8px}
+.stat span{display:block;font-size:12px;color:#52727d}.stat b{font-size:22px}
+.stage{position:relative;border:3px solid #82c5df;border-radius:18px;overflow:hidden;background:#9bdcf4;box-shadow:0 5px 0 #c6e6f0}
+canvas{width:100%;height:auto;display:block;touch-action:none}
+#message{position:absolute;top:10px;left:8px;right:8px;text-align:center;font-weight:850;color:#174b35;text-shadow:0 1px 4px white;pointer-events:none}
+.controls{display:grid;gap:8px}
+.drive,.actions{display:flex;justify-content:center;gap:9px;flex-wrap:wrap}
+button{border:2px solid #aacce3;border-radius:14px;padding:12px 16px;background:#e3f0ff;color:#194b70;font-size:16px;font-weight:850;cursor:pointer;touch-action:none}
+button:active{transform:scale(.96);background:#c6e3fa}
+.drive button{min-width:72px;font-size:20px}
+#pickup{background:#ddf5d8;border-color:#a4d59b}#dump{background:#dcf3e9;border-color:#a4d2b6}
+.progressrow{display:flex;align-items:center;gap:10px;background:white;padding:10px 12px;border-radius:13px}
+.track{height:14px;background:#d8e9e9;border-radius:99px;overflow:hidden;flex:1}.fill{height:100%;width:0;background:#54b978;transition:width .2s}
+.help{background:#fff;border:1px solid #d5eaf1;padding:12px;border-radius:13px;font-size:14px;line-height:1.5}
+footer{font-size:12px;color:#65818b;text-align:center}
+@media(min-width:700px){.controls{grid-template-columns:1fr 1fr;align-items:center}.drive,.actions{align-items:center}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>🚛 Trash Truck Town</h1><div class="sub">A colorful neighborhood clean-up adventure!</div></div><div style="font-size:42px">🌈</div></header>
+<section class="stats">
+<div class="stat"><span>Garbage collected</span><b id="count">0</b></div>
+<div class="stat"><span>Stars earned</span><b id="stars">0 ⭐</b></div>
+<div class="stat"><span>Truck load</span><b id="load">0/5</b></div>
+</section>
+<div class="stage"><canvas id="game" width="720" height="490" aria-label="First-person view from a cartoon garbage truck"></canvas><div id="message">Welcome, driver! Find some garbage!</div></div>
+<section class="controls">
+<div class="drive">
+<button data-key="left" aria-label="Steer left">⬅️</button><button data-key="forward">⬆️ DRIVE</button><button data-key="right" aria-label="Steer right">➡️</button>
+</div>
+<div class="actions"><button data-key="reverse">⬇️ Reverse</button><button data-key="brake">🛑 Brake</button></div>
+</section>
+<div class="actions"><button id="pickup">🦾 PICK UP GARBAGE</button><button id="dump">♻️ EMPTY TRUCK</button><button id="reset">🔄 New route</button></div>
+<div class="progressrow"><b>Truck load</b><div class="track"><div class="fill" id="bar"></div></div><b id="loadtext">0 of 5</b></div>
+<div class="help"><b>How to play</b><br>Drive down the street, stop near a garbage bag or bin, and press <b>PICK UP GARBAGE</b>. Collect five bags, then drive to the recycling station and press <b>EMPTY TRUCK</b>. Earn bonus stars for recycling!<br><span class="sub">Keyboard: Arrow keys or WASD. Space: pick up garbage.</span></div>
+<footer>Trash Truck Town · A family-friendly browser game</footer>
+</main>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),c=canvas.getContext('2d'),W=720,H=490;
+let speed=0,steer=0,distance=0,load=0,collected=0,stars=0,objects=[],depot=1400,frame=0,keys={};
+const $=id=>document.getElementById(id),rand=(a,b)=>a+Math.random()*(b-a);
+function say(s){$('message').textContent=s}
+function round(x,y,w,h,r,col){c.fillStyle=col;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+function poly(p,col){c.fillStyle=col;c.beginPath();c.moveTo(...p[0]);p.slice(1).forEach(v=>c.lineTo(...v));c.closePath();c.fill()}
+function stats(){$('count').textContent=collected;$('stars').textContent=stars+' ⭐';$('load').textContent=load+'/5';$('loadtext').textContent=load+' of 5';$('bar').style.width=(load*20)+'%'}
+function populate(){objects=[];for(let i=0;i<22;i++)objects.push({z:250+i*135,side:i%2?1:-1,kind:i%3===0?'bin':'bag',done:false,color:['#f5b93c','#e85b6a','#49b9d5'][i%3]})}
+function tree(x,y,s){c.fillStyle='#805331';c.fillRect(x-s*.12,y-s*.25,s*.24,s*.65);c.fillStyle='#269f59';c.beginPath();c.arc(x,y-s*.45,s*.53,0,7);c.fill();c.fillStyle='#50c76a';c.beginPath();c.arc(x-s*.22,y-s*.55,s*.28,0,7);c.fill()}
+function house(x,y,s,col){poly([[x-s*.65,y-s*.35],[x,y-s*.85],[x+s*.65,y-s*.35]],'#a74748');round(x-s*.55,y-s*.4,s*1.1,s*.8,4,col);round(x-s*.15,y+s*.05,s*.3,s*.35,3,'#a16b46');round(x-s*.43,y-s*.24,s*.23,s*.23,3,'#91dff5');round(x+s*.2,y-s*.24,s*.23,s*.23,3,'#91dff5')}
+function bag(x,y,s){c.fillStyle='#263644';c.beginPath();c.moveTo(x-s*.5,y);c.lineTo(x-s*.48,y-s*.8);c.lineTo(x,y-s*1.1);c.lineTo(x+s*.5,y-s*.75);c.lineTo(x+s*.5,y);c.fill()}
+function bin(x,y,s,col){round(x-s*.42,y-s*1.3,s*.84,s*1.3,s*.09,col);round(x-s*.49,y-s*1.4,s*.98,s*.17,s*.05,'#36535b');c.fillStyle='#fff9';c.font=`bold ${s*.7}px sans-serif`;c.textAlign='center';c.fillText('♻',x,y-s*.45)}
+function draw(){
+c.clearRect(0,0,W,H);let sky=c.createLinearGradient(0,0,0,260);sky.addColorStop(0,'#57b9ee');sky.addColorStop(1,'#d5f3ff');c.fillStyle=sky;c.fillRect(0,0,W,H);
+c.fillStyle='#ffdf69';c.beginPath();c.arc(610,65,35,0,7);c.fill();
+for(let i=0;i<4;i++){let x=(i*210+frame*.16)%850-50,y=60+i%2*50;c.fillStyle='white';c.beginPath();c.arc(x,y,18,0,7);c.arc(x+24,y-10,24,0,7);c.arc(x+48,y,18,0,7);c.fill()}
+c.fillStyle='#72c879';c.fillRect(0,190,720,300);c.fillStyle='#91d77d';c.fillRect(0,235,720,255);
+for(let i=0;i<9;i++){let side=i%2?1:-1,z=150+Math.floor(i/2)*320,p=Math.max(.08,Math.min(1,1-(z-(distance%320))/1200)),x=360+side*(180+180*p)-steer*45*p,y=200+55*p,s=30+75*p;house(x,y,s,['#ffba8c','#d6a9ed','#f58fa1','#a8db9a','#f8d36d'][i%5]);tree(x+side*s*.95,y+15,s*.75)}
+poly([[260,205],[460,205],[770,490],[-50,490]],'#555f68');poly([[250,205],[265,205],[-30,490],[-80,490]],'#f5e8bd');poly([[455,205],[470,205],[800,490],[750,490]],'#f5e8bd');
+for(let i=0;i<8;i++){let z=((i*230-distance*1.4)%1450+1450)%1450,p=z/1450,y=210+p*280,w=3+p*7;c.fillStyle='#fff0a5';c.fillRect(360-w/2-steer*35*p,y,w,5+p*20)}
+objects.forEach(o=>{if(o.done)return;let z=o.z-distance;if(z<0||z>1450)return;let p=z/1450,x=360+o.side*(75+260*p)-steer*60*p,y=210+245*p,s=7+32*p;c.fillStyle='#0003';c.beginPath();c.ellipse(x,y,s,s*.3,0,0,7);c.fill();if(o.kind==='bin')bin(x,y,s,o.color);else bag(x,y,s)});
+let dz=depot-distance;if(dz<1500&&dz>0){let p=1-dz/1500,x=360+250*p,y=210+230*p,s=20+40*p;round(x-s,y-s*1.5,s*2,s*1.5,5,'#fff');c.fillStyle='#15895e';c.font=`bold ${Math.max(13,s)}px sans-serif`;c.textAlign='center';c.fillText('♻️',x,y-s*.5)}
+c.fillStyle='#293d47';c.fillRect(0,0,720,10);c.fillRect(0,0,13,250);c.fillRect(707,0,13,250);round(17,170,55,90,8,'#344b53');round(23,177,43,76,5,'#a7e3f6');round(648,170,55,90,8,'#344b53');round(654,177,43,76,5,'#a7e3f6');
+poly([[0,360],[105,340],[615,340],[720,360],[720,490],[0,490]],'#233840');poly([[0,390],[360,358],[720,390],[720,490],[0,490]],'#48616b');
+c.strokeStyle='#17262c';c.lineWidth=13;c.beginPath();c.arc(360,425,43,0,7);c.stroke();c.lineWidth=7;c.beginPath();c.moveTo(360,382);c.lineTo(360,425);c.moveTo(326,444);c.lineTo(360,425);c.lineTo(394,444);c.stroke();
+round(28,400,110,34,7,'#17292d');round(580,400,110,34,7,'#17292d');c.fillStyle='#adf5aa';c.font='bold 14px sans-serif';c.textAlign='center';c.fillText('TRUCK',83,422);c.fillText('LOAD '+load+'/5',635,422)
+}
+function tick(){if(keys.left)steer=Math.max(-1.5,steer-.045);if(keys.right)steer=Math.min(1.5,steer+.045);if(keys.forward)speed=Math.min(5,speed+.1);if(keys.reverse)speed=Math.max(-2,speed-.1);if(keys.brake)speed*=.7;if(!keys.forward&&!keys.reverse)speed*=.98;distance+=speed;frame++;stats();draw()}
+function pickup(){if(Math.abs(speed)>1){say('Stop the truck first! 🛑');return}if(load>=5){say('Your truck is full! Find the recycling station!');return}let near=objects.filter(o=>!o.done&&o.z-distance>0&&o.z-distance<260);if(!near.length){say('Drive closer to a garbage bag or bin!');return}near.sort((a,b)=>a.z-b.z)[0].done=true;load++;collected++;stars++;say('Amazing! You picked up the garbage! ⭐');stats()}
+function dump(){if(Math.abs(speed)>1){say('Stop before unloading!');return}if(Math.abs(depot-distance)>260){say('Drive to the recycling station! ♻️');return}if(!load){say('Your truck is already empty!');return}load=0;stars+=5;depot+=1900;objects.forEach(o=>{if(o.done){o.done=false;o.z=distance+rand(500,1450)}});say('Wonderful! You recycled the garbage! +5 stars ⭐');stats()}
+document.querySelectorAll('[data-key]').forEach(el=>{let k=el.dataset.key;el.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;try{el.setPointerCapture(e.pointerId)}catch(_){}});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>el.addEventListener(ev,()=>keys[k]=false))});
+$('pickup').onclick=pickup;$('dump').onclick=dump;
+$('reset').onclick=()=>{distance=0;steer=0;speed=0;load=0;collected=0;stars=0;depot=1400;populate();say('Welcome, driver! Find some garbage!');stats();draw()};
+const down=e=>{let m={arrowleft:'left',arrowright:'right',arrowup:'forward',arrowdown:'reverse',' ':'pickup'},k=m[e.key.toLowerCase()]||e.key.toLowerCase();if(['left','right','forward','reverse','pickup'].includes(k)){e.preventDefault();if(k==='pickup'){if(!e.repeat)pickup()}else keys[k]=true}};
+const up=e=>{let m={arrowleft:'left',arrowright:'right',arrowup:'forward',arrowdown:'reverse'};keys[m[e.key.toLowerCase()]||e.key.toLowerCase()]=false};
+window.addEventListener('keydown',down);window.addEventListener('keyup',up);
+function loop(){tick();requestAnimationFrame(loop)}
+populate();stats();draw();requestAnimationFrame(loop);
+})();
+</script>
+<script>if('serviceWorker' in navigator && location.protocol!=='file:'){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}</script>\n</body></html>
